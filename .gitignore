@@ -1,0 +1,40 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+.yarn/install-state.gz
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# deploy build output (static bundle emitted by the Pages adapter)
+.vercel
+
+# local data / runtime stores
+/data
+/cache
+
+# misc
+.DS_Store
+*.pem
+dev.log
+
+# debug logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# local env files
+.env*.local
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+/.wrangler
