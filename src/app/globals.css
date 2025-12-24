@@ -610,6 +610,16 @@ body {
   border-bottom: 1px solid var(--border-subtle);
 }
 
+/* ---------- perf deck — software-raster machines drop the blurs, keep the look ---------- */
+.perf-deck .glass,
+.perf-deck .glass-strong,
+.perf-deck .glass-nav,
+.perf-deck .site-nav.is-scrolled {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(7, 10, 20, 0.94);
+}
+
 .panel {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.024), transparent 34%), var(--bg-panel);
   border: 1px solid var(--border-subtle);
