@@ -562,19 +562,19 @@ export function buildSampleSnap(): Snap {
 /** ai reads that ship with the sample — teacher-review tooling, clearly labeled */
 export const SAMPLE_EXTRAS = {
   aiSummary: {
-    provider: "anthropic",
-    model: "claude-sonnet-4-5",
+    provider: "gemini",
+    model: "gemini-2.0-flash",
     text: "Twenty-eight of 32 seats scanned in wave 3, median pipeline 380 ms. Class accuracy is just under 60%, but the average hides a clean split: ten students sit at 85%+ on every skill while two documented clusters carry the class — mediant addition on unlike-denominator addition (6 students) and whole-number bias on comparison (5 students). Both have ready reteach plans. Priority: run Fraction-bar rebuild with the mediant group tomorrow while the number-line placement task runs for the comparison group, then re-scan both skills in one week. The remaining signatures are scattered singles; two uninterpretable scans are worth a quick handwriting check.",
   },
   stormReads: {
     "s2-add-unlike::M-MEDIANT": {
-      provider: "anthropic",
-      model: "claude-sonnet-4-5",
+      provider: "gemini",
+      model: "gemini-2.0-flash",
       text: "Textbook mediant behavior: six students added numerators and denominators straight across, which produces the average of two rates, not their sum. This is procedure-seeking, not random error — the answer 'looks like' a fraction should, which is exactly why it survives teaching. The fraction-bar station attacks the unit directly; expect the rescue routine to need a second pass for Marcus, Leah and Chloe, whose signatures repeated across independent items.",
     },
     "s5-compare::M-WNB": {
-      provider: "anthropic",
-      model: "claude-sonnet-4-5",
+      provider: "gemini",
+      model: "gemini-2.0-flash",
       text: "The classic magnitude error from the Ni & Zhou literature: these five students read fractions as two independent whole numbers, so a bigger denominator reads as 'more'. Note the overlap — Marcus and Chloe also carry mediant signatures, so their comparison errors may be collateral. Start with physical number-line placement before any symbolic procedure.",
     },
   } as Record<string, { provider: string; model: string; text: string }>,
