@@ -8,6 +8,14 @@ import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { Snap, SnapPlan, SnapStorm } from "@/lib/types/console";
 import { MISCONCEPTION_BY_ID } from "@/lib/data/taxonomy";
+import { getAugmentConfig, onAugmentChange } from "@/lib/augment/keys";
+import { AugmentError } from "@/lib/augment/call";
+import {
+  augmentStormRead,
+  getCachedStormRead,
+  stormReadSig,
+  type StormRead,
+} from "@/lib/augment/reads";
 import HudPanel from "@/components/ui/HudPanel";
 import Ticker from "@/components/ui/Ticker";
 import TypeLine from "@/components/ui/TypeLine";
@@ -96,6 +104,19 @@ export default function Dossier({
   const [copied, setCopied] = useState(false);
   const headerOn = useDrawIn();
 
+  // the optional ai layer — exists only while a teacher has wired their own
+  // key; without one the dossier stays exactly as it was
+  const [augmentOn, setAugmentOn] = useState(false);
+  const [read, setRead] = useState<StormRead | null>(null);
+  const [readLoading, setReadLoading] = useState(false);
+  const [readError, setReadError] = useState<string | null>(null);
+  const readReq = useRef(0);
+
+  useEffect(() => {
+    setAugmentOn(getAugmentConfig() !== null);
+    return onAugmentChange(() => setAugmentOn(getAugmentConfig() !== null));
+  }, []);
+
   // switching storms: back to evidence, keep the panel top as the scroll anchor
   useEffect(() => {
     if (mountedStormId.current === storm.id) return;
@@ -107,6 +128,35 @@ export default function Dossier({
       block: "start",
     });
   }, [storm.id]);
+
+  // the augment read follows the storm's shape: a cache hit renders instantly,
+  // a changed storm (students/severity/confidence moved) invalidates the old
+  // read and re-seeds from cache
+  const readSig = stormReadSig(storm);
+  useEffect(() => {
+    readReq.current += 1; // any in-flight read from an older shape is now stale
+    setReadLoading(false);
+    setReadError(null);
+    setRead(getCachedStormRead(storm.id, readSig));
+  }, [storm.id, readSig]);
+
+  async function loadRead(): Promise<void> {
+    const req = ++readReq.current;
+    setReadLoading(true);
+    setReadError(null);
+    try {
+      const r = await augmentStormRead(storm, plan, snap);
+      if (readReq.current !== req) return; // a newer request or storm owns the state
+      setRead(r);
+    } catch (err) {
+      if (readReq.current !== req) return;
+      setReadError(
+        err instanceof AugmentError ? err.message : "the augment read failed — try again"
+      );
+    } finally {
+      if (readReq.current === req) setReadLoading(false);
+    }
+  }
 
   useEffect(
     () => () => {
@@ -312,6 +362,50 @@ export default function Dossier({
                   <p className="text-[13px] text-dim leading-relaxed">{narrative}</p>
                 </div>
               </div>
+
+              {/* optional ai read — violet, only when a key is configured */}
+              {augmentOn && (
+                <div className="mt-4">
+                  {read ? (
+                    <div className="rounded-lg border border-violet-400/30 bg-violet-400/10 p-3.5 motion-safe:animate-[feedin_240ms_cubic-bezier(0,0,0.2,1)]">
+                      <p className="mono text-[10px] uppercase tracking-hud text-violet-300/90 mb-2">
+                        ✦ augment read
+                      </p>
+                      <p className="text-[13px] text-ink leading-relaxed">{read.text}</p>
+                      <p className="mono text-[10px] text-faint mt-2.5">
+                        ✦ {read.provider} · {read.model} — teacher-review tooling
+                      </p>
+                    </div>
+                  ) : readLoading ? (
+                    <p className="mono text-[11px] text-violet-300 flex items-center gap-2">
+                      <span
+                        aria-hidden="true"
+                        className="inline-block w-1.5 h-1.5 rounded-full bg-violet-400 animate-tick"
+                      />
+                      reading…
+                    </p>
+                  ) : readError ? (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <p className="mono text-[11px] text-amber-400">{readError}</p>
+                      <button
+                        type="button"
+                        onClick={() => void loadRead()}
+                        className="relative mono text-[10px] px-2.5 py-1.5 rounded border border-subline text-faint hover:text-ink hover:border-strongline transition-colors duration-200 active:scale-95 after:absolute after:content-[''] after:-inset-y-2 after:-inset-x-1"
+                      >
+                        retry
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void loadRead()}
+                      className="relative mono text-[11px] px-2.5 py-1.5 rounded-full border border-violet-400/40 bg-violet-400/5 text-violet-300 hover:bg-violet-400/15 hover:border-violet-400/60 transition-colors duration-200 active:scale-95 after:absolute after:content-[''] after:-inset-y-2 after:-inset-x-1"
+                    >
+                      ✦ augment read
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
