@@ -65,6 +65,16 @@ A wrong answer that matches no signature is labeled `undetected-error` and flagg
 
 **CORE-ONLY MODE.** The console switch suppresses storms, plans, narratives, and tips; raw per-student scores keep flowing. Flip it back and the whole diagnostic layer re-materializes from the evidence the pipeline kept collecting. One click, same data — the ablation that proves the layer's value.
 
+## Performance
+
+The knowledge map renders through an engine ladder so it stays smooth on whatever hardware a classroom has:
+
+- **WebGL 3D** (default on a real GPU) — instanced particles, one rAF loop that sleeps off-screen, staged scene build, DPR capped at 1.5.
+- **Adaptive quality** — a frame-time governor watches render cost and sheds decoration tiers (far-field nebulae → beams and traffic → pixel ratio) before anything readable is lost; the engine badge reports live FPS and the current tier.
+- **Canvas 2D fallback** — software rasterizers (SwiftShader-class machines, blocked drivers) and machines still slow after shedding tiers get the zero-dependency 2D engine: the same scene with pre-baked storm halos and labels, one blit per node, and the page drops its backdrop blurs. On the slowest machine we test, the same scan runs at ~55fps instead of ~5.
+
+The 2D engine is also the reduced-motion and no-WebGL path, and it shares the exact interaction contract of the 3D map.
+
 ## Architecture
 
 ```
@@ -99,7 +109,7 @@ Key files: `src/lib/engine/parser.ts` (the rational parser), `src/lib/engine/bkt
 4. Settings → Functions → Compatibility flags: add `nodejs_compat` (preview and production).
 5. Environment variables: none. No keys, no external services.
 
-Full deployment notes — wrangler CLI route, local worker preview, and edge-state behavior — are in [docs/DEPLOY.md](docs/DEPLOY.md).
+Full deployment notes — wrangler CLI route, local worker preview, and edge-state behavior — are in [docs/DEPLOY.md](docs/DEPLOY.md). The seeded demo room replays the same cohort on every cold start, so the preview always has a full scan to explore; live rooms live in the worker isolate's memory.
 
 ### Self-host
 
