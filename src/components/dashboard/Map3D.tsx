@@ -1314,6 +1314,7 @@ export default function Map3D({
       writeInstances();
       updatePulses(dt);
       updateSelRing();
+      pickFrame();
 
       if (sweep) {
         sweep.visible = !!data.scanning; // the scanning radar is a status signal — keep it alive
@@ -1358,13 +1359,25 @@ export default function Map3D({
       }
     }
 
+    // pointer events only mark the latest position — the raycast + tooltip ride
+    // the frame loop, so a fast drag costs one pick per frame, not one per event
+    let pendingX = 0;
+    let pendingY = 0;
+    let pointerDirty = false;
     function onPointerMove(e: PointerEvent) {
       if (isDown && Math.hypot(e.clientX - downX, e.clientY - downY) > 6) dragged = true;
-      pick(e.clientX, e.clientY);
+      pendingX = e.clientX;
+      pendingY = e.clientY;
+      pointerDirty = true;
+    }
+    function pickFrame() {
+      if (!pointerDirty) return;
+      pointerDirty = false;
+      pick(pendingX, pendingY);
       canvas.style.cursor = hoverStudentIdx >= 0 || hoverSkillIdx >= 0 ? "pointer" : "default";
       const rect = canvas.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
+      const mx = pendingX - rect.left;
+      const my = pendingY - rect.top;
       if (hoverStudentIdx >= 0 && hoverStudentId) {
         const id = hoverStudentId;
         setHovered((prev) =>
