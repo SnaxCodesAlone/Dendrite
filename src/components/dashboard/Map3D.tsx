@@ -79,6 +79,7 @@ import {
 import type { Intersection, Material, Object3D, Texture } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import KnowledgeMap from "./KnowledgeMap";
+import { applyPerfDeck, isSoftwareRaster } from "@/lib/perf/deckPerf";
 
 export interface MapStudent {
   id: string;
@@ -225,6 +226,16 @@ export default function Map3D({
     }
     engine.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); // retina capped — 2× cost buys nothing here
     engine.setClearColor(0x000000, 0);
+
+    // swiftshader-class rasterizers paint this scene at single-digit fps — hand the
+    // stage to the 2d engine and drop the page's blur effects instead of crawling
+    if (isSoftwareRaster(engine.getContext())) {
+      engine.dispose();
+      applyPerfDeck();
+      glDeadRef.current = true;
+      setGlDead(true);
+      return;
+    }
 
     const scene = new Scene();
     const camera = new PerspectiveCamera(50, 1, 0.1, 400);
