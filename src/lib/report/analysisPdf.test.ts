@@ -146,11 +146,11 @@ describe("buildReportData — the pre-marshalled model", () => {
 
   it("marshals the ai extras: executive read + per-storm augment reads", () => {
     expect(data.aiSummary).not.toBeNull();
-    expect(data.aiSummary?.provider).toBe("anthropic");
-    expect(data.aiSummary?.model).toBe("claude-sonnet-4-5");
+    expect(data.aiSummary?.provider).toBe("gemini");
+    expect(data.aiSummary?.model).toBe("gemini-2.0-flash");
     expect(data.aiSummary?.text).toContain("Fraction-bar rebuild");
     const mediant = data.storms.find((s) => s.id === "s2-add-unlike::M-MEDIANT");
-    expect(mediant?.read?.provider).toBe("anthropic");
+    expect(mediant?.read?.provider).toBe("gemini");
     expect(mediant?.read?.text).toContain("mediant");
     // storms without a read stay honestly null
     expect(data.storms.find((s) => s.id === "s1-simplify::M-REDSUB")?.read).toBeNull();
