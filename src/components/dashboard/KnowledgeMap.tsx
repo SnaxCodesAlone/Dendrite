@@ -319,6 +319,15 @@ export default function KnowledgeMap({
     }
 
     // ---- skill nodes ----
+    // the label dial bakes at a fixed 28/24px and blits at pf/15 — the pf the bake is
+    // measured at — so text tracks perspective like the old per-frame fillText math
+    // (28/15 ≈ pf·1.9, 24/15 = pf·1.6) while bakes happen only when the pct moves
+    const LBL_FONT = 28; // label line, bake px
+    const LBL_PCT = 24; // pct line, bake px
+    const LBL_PF = 15; // the bake's reference perspective factor
+    const LBL_H = 96; // bake height — both lines plus the shadow halo fit
+    const LBL_PAD = 16; // side pad so the 8px shadow never clips
+    const LBL_Y1 = 24; // label-line center from the bake top; pct center sits 1.5·15 below
     type SkillVis = {
       id: string;
       label: string;
@@ -332,6 +341,8 @@ export default function KnowledgeMap({
       py: number;
       pf: number;
       pd: number;
+      labelCv: HTMLCanvasElement; // the baked name+pct dial — blitted per frame, never re-rendered
+      labelKey: number; // the avgPct the bake was built for — pct moved → re-bake
     };
     let skillVis: SkillVis[] = [];
     let skillIdxById = new Map<string, number>();
@@ -390,6 +401,35 @@ export default function KnowledgeMap({
     let stormsChanged = false;
     let builtSkillsKey = "";
 
+    // scratch measurer for label bakes — fonts resolve once, bakes are sync-path only
+    const labelMeasure = document.createElement("canvas").getContext("2d")!;
+
+    // bake the two-line label dial (name + class pct) with the same dark shadow halo
+    // the per-frame fillText pair drew — the frame path blits it as a single image
+    function bakeSkillLabel(sv: SkillVis) {
+      labelMeasure.font = monoFont(LBL_FONT);
+      const labelW = labelMeasure.measureText(sv.label).width;
+      labelMeasure.font = monoFont(LBL_PCT);
+      const pctTxt = sv.avgPct >= 0 ? `${sv.avgPct}%` : "—";
+      const pctW = labelMeasure.measureText(pctTxt).width;
+      const w = Math.ceil(Math.max(labelW, pctW)) + LBL_PAD * 2;
+      const cv = sv.labelCv;
+      cv.width = w; // sizing clears the canvas — every bake redraws both lines whole
+      cv.height = LBL_H;
+      const g = cv.getContext("2d")!;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.shadowColor = "rgba(4,5,7,0.9)";
+      g.shadowBlur = 8;
+      g.font = monoFont(LBL_FONT);
+      g.fillStyle = "rgba(245,246,248,0.92)";
+      g.fillText(sv.label, w / 2, LBL_Y1);
+      g.font = monoFont(LBL_PCT);
+      g.fillStyle = sv.avgPct >= 0 ? masteryPct(sv.avgPct / 100) : PCT_NO_DATA;
+      g.fillText(pctTxt, w / 2, LBL_Y1 + 1.5 * LBL_PF);
+      sv.labelKey = sv.avgPct;
+    }
+
     function buildSkills() {
       const list = skillsRef.current;
       skillVis = [];
@@ -413,7 +453,10 @@ export default function KnowledgeMap({
           py: 0,
           pf: 1,
           pd: 0,
+          labelCv: document.createElement("canvas"),
+          labelKey: -999,
         });
+        bakeSkillLabel(skillVis[i]); // the "—/no data" dial — re-baked when pct data lands
       }
       lastStudents = null; // particles must re-map their skill indices
       dirty = true;
@@ -512,6 +555,7 @@ export default function KnowledgeMap({
         }
         sv.avg = cnt > 0 ? sum / cnt : -1;
         sv.avgPct = sv.avg < 0 ? -1 : Math.round(sv.avg * 100);
+        if (sv.avgPct !== sv.labelKey) bakeSkillLabel(sv); // pct moved — the dial re-bakes
       }
       dirty = true;
     }
@@ -1023,18 +1067,11 @@ export default function KnowledgeMap({
             ctx.arc(sv.px, sv.py, sv.pf * (2.3 + (hoveredThis ? 0 : Math.sin(simT * 2.2) * 0.2)), 0, Math.PI * 2);
             ctx.stroke();
           }
-          // the label dial: name + class mastery, haloed for legibility
-          ctx.font = monoFont(Math.max(10, Math.round(sv.pf * 1.9)));
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.shadowColor = "rgba(4,5,7,0.9)";
-          ctx.shadowBlur = 8;
-          ctx.fillStyle = "rgba(245,246,248,0.92)";
-          ctx.fillText(sv.label, sv.px, sv.py + sv.pf * 3.1);
-          ctx.font = monoFont(Math.max(9, Math.round(sv.pf * 1.6)));
-          ctx.fillStyle = sv.avgPct >= 0 ? masteryPct(sv.avgPct / 100) : PCT_NO_DATA;
-          ctx.fillText(sv.avgPct >= 0 ? `${sv.avgPct}%` : "—", sv.px, sv.py + sv.pf * 4.6);
-          ctx.shadowBlur = 0;
+          // the label dial: name + class mastery, baked whole and blitted once — the
+          // line centers land at pf·3.1 / pf·4.6 exactly where the fillText pair sat
+          const lk = sv.pf / LBL_PF;
+          const lw = sv.labelCv.width * lk;
+          ctx.drawImage(sv.labelCv, sv.px - lw / 2, sv.py + sv.pf * 3.1 - LBL_Y1 * lk, lw, LBL_H * lk);
         } else {
           // student dot — glow + core + live ring + selection ring
           const p = particles[item.i];
