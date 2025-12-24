@@ -322,7 +322,18 @@ export default function Map3D({
     //   one per frame from buildQueue (see the staged wake-up at the bottom).
     let builtSkillsKey = "";
     let starMat: ShaderMaterial | null = null;
+    let starsPts: Points | null = null;
+    let nebulae: Group | null = null;
     let sweep: Mesh<CircleGeometry, MeshBasicMaterial> | null = null;
+
+    // adaptive quality: a real-but-weak gpu sheds decoration tiers instead of
+    // crawling — the read never depended on nebulae, beams, or traffic
+    let quality = 0;
+    let emaDt = 16.7; // smoothed frame cost, ms
+    let warmupUntil = performance.now() + 3000; // shader compiles lie about steady state
+    let tierLockUntil = 0;
+    let badgeEl: HTMLElement | null = null; // telemetry written straight to the dom at 2hz
+    let badgeAt = 0;
 
     // ---- sky + sweep (chunk 2): the 140-stroke sweep texture and the star
     // shader compile are exactly the kind of first-frame jank we defer ----
@@ -372,6 +383,8 @@ export default function Map3D({
       const stars = new Points(starGeo, starMat);
       stars.frustumCulled = false; // full-sky shell — never cull
       scene.add(stars);
+      starsPts = stars;
+      const nebGroup = new Group();
       for (const n of [
         { x: -34, y: 8, z: -78, s: 110, c: 0x6e7bf2 },
         { x: 30, y: -6, z: -84, s: 130, c: 0x8b5cf6 },
@@ -387,8 +400,10 @@ export default function Map3D({
         const neb = new Sprite(nebMat);
         neb.position.set(n.x, n.y, n.z);
         neb.scale.set(n.s, n.s, 1);
-        scene.add(neb);
+        nebGroup.add(neb);
       }
+      scene.add(nebGroup);
+      nebulae = nebGroup;
       const sweepTex = (() => {
         const size = 256;
         const cnv = document.createElement("canvas");
@@ -1248,6 +1263,22 @@ export default function Map3D({
 
     let lostSince = 0;
 
+    // the quality ladder — each tier sheds load the read never depended on
+    function applyQuality(t: number) {
+      if (t >= 1) {
+        // far-field decoration goes first: the nebulae + the star shell
+        if (nebulae) nebulae.visible = false;
+        if (starsPts) starsPts.visible = false;
+      }
+      if (t >= 2) {
+        // then the beams, the sweep, and the traffic — plus a 1x pixel ratio
+        for (const sv of skillVis) sv.beam.visible = false;
+        connections.visible = false;
+        if (pulsePoints) pulsePoints.visible = false;
+        resize();
+      }
+    }
+
     function tick(now: number) {
       if (glDeadRef.current) return; // fallback mounted — stop feeding a dead GL
       const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
@@ -1255,6 +1286,31 @@ export default function Map3D({
       // reduced motion runs calm, not frozen: ambient time flows at ~1/3 speed
       simT += dt * (reducedMotion ? 0.35 : 1);
       const data = dataRef.current;
+
+      // frame telemetry → the quality ladder (waits out warmup, then sheds a tier
+      // whenever the smoothed frame cost stays above ~27ms ≈ under 37fps)
+      emaDt = emaDt * 0.9 + Math.min(dt * 1000, 50) * 0.1;
+      if (now > warmupUntil && now > tierLockUntil && quality < 3 && emaDt > 27) {
+        quality++;
+        tierLockUntil = now + 2500;
+        if (quality >= 3) {
+          // nothing left to shed — the 2d engine draws this scene faster than a dying gl
+          applyPerfDeck();
+          glDeadRef.current = true;
+          setGlDead(true);
+          return;
+        }
+        applyQuality(quality);
+      }
+      if (now - badgeAt > 500) {
+        badgeAt = now;
+        badgeEl ??= document.getElementById("map-engine-badge");
+        if (badgeEl) {
+          const fps = Math.round(1000 / Math.max(1, emaDt));
+          badgeEl.textContent =
+            quality > 0 ? `ENGINE · WEBGL 3D · Q${quality} · ${fps} FPS` : `ENGINE · WEBGL 3D · ${fps} FPS`;
+        }
+      }
 
       // data diffs by identity — content is immutable snapshots
       if (skillsKeyRef.current !== builtSkillsKey) {
@@ -1317,7 +1373,8 @@ export default function Map3D({
       pickFrame();
 
       if (sweep) {
-        sweep.visible = !!data.scanning; // the scanning radar is a status signal — keep it alive
+        // the scanning radar is a status signal — keep it alive (until tier 2 sheds it)
+        sweep.visible = quality < 2 && !!data.scanning;
         if (sweep.visible) sweep.rotation.y = -simT * (reducedMotion ? 0.75 : 1.5);
       }
       if (starMat) starMat.uniforms.uTime.value = simT;
@@ -1467,7 +1524,7 @@ export default function Map3D({
       const h = Math.max(1, container.clientHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      engine.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      engine.setPixelRatio(quality >= 2 ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
       engine.setSize(w, h, false);
     }
     const ro = new ResizeObserver(resize);
@@ -1702,7 +1759,10 @@ export default function Map3D({
         </p>
       </div>
       <div className="pointer-events-none absolute bottom-2 right-2.5 z-10">
-        <span className="mono rounded border border-subline bg-panel/80 px-2 py-1 text-[10px] tracking-[0.14em] text-dim">
+        <span
+          id="map-engine-badge"
+          className="mono rounded border border-subline bg-panel/80 px-2 py-1 text-[10px] tracking-[0.14em] text-dim"
+        >
           ENGINE · WEBGL 3D
         </span>
       </div>
