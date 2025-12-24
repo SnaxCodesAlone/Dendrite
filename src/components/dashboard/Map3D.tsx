@@ -652,6 +652,7 @@ export default function Map3D({
           side: DoubleSide,
         });
         const beam = new Mesh(beamGeo, beamMat);
+        beam.visible = quality < 2; // a tier-2 rebuild keeps the shed decorations shed
         scene.add(beam);
 
         skillVis.push({
