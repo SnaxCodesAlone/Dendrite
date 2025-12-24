@@ -337,6 +337,11 @@ export default function KnowledgeMap({
     let skillIdxById = new Map<string, number>();
 
     const stormsBySkill = new Map<number, MapStorm[]>();
+    // halo bake geometry: one 320px bake per storm holds the full puff envelope —
+    // outermost puff center at 1 radius plus half a 0.55-scaled sprite (2.4×0.55/2) —
+    // so the frame blit at 2×HALO_ENV radii reads the exact cloud size the puffs painted
+    const HALO_BAKE = 320;
+    const HALO_ENV = 1 + (2.4 * 0.55) / 2; // envelope half-width in radii: 1.66
     type Halo = {
       stormId: string;
       skillIdx: number;
@@ -349,6 +354,7 @@ export default function KnowledgeMap({
       puffR: Float64Array; // per-puff radius factors
       puffY: Float64Array; // per-puff height factors
       puffO: Float64Array; // per-puff opacity factors
+      bake: HTMLCanvasElement; // the puffs pre-rendered once at sync — one blit per frame
     };
     let halos: Halo[] = [];
 
@@ -402,7 +408,7 @@ export default function KnowledgeMap({
           z: Math.sin(a) * RING_R,
           baseY,
           avg: -1,
-          avgPct: -999, // forces a first label draw
+          avgPct: -999, // forces a first label bake
           px: 0,
           py: 0,
           pf: 1,
@@ -535,6 +541,27 @@ export default function KnowledgeMap({
           puffY[j] = (hash01(s.id + "y" + j) - 0.5) * 0.7;
           puffO[j] = 0.35 + 0.4 * hash01(s.id + "o" + j);
         }
+        // the whole puff disc, pre-rendered once — the frame path blits a single image
+        // per storm instead of ~40 projected glow sprites per frame
+        const bake = document.createElement("canvas");
+        bake.width = bake.height = HALO_BAKE;
+        const bg = bake.getContext("2d")!;
+        const bc = HALO_BAKE / 2;
+        const bpx = bc / HALO_ENV; // bake px at puffR = 1 — the envelope fills the canvas
+        const psz = 2.4 * 0.55 * bpx; // the per-frame puff sprite size (puffS × 0.55), bake-scaled
+        for (let j = 0; j < count; j++) {
+          // baked at rot = 0 — the swirl is a cheap ctx.rotate at blit time. the ×0.5
+          // vertical squash keeps the foreshortened flattened-cloud look
+          const rj = puffR[j] * bpx;
+          bg.globalAlpha = puffO[j];
+          bg.drawImage(
+            sprite.storm,
+            bc + Math.cos(puffA[j]) * rj - psz / 2,
+            bc + (Math.sin(puffA[j]) * rj + puffY[j] * bpx) * 0.5 - psz / 2,
+            psz,
+            psz
+          );
+        }
         halos.push({
           stormId: s.id,
           skillIdx: idx,
@@ -547,6 +574,7 @@ export default function KnowledgeMap({
           puffR,
           puffY,
           puffO,
+          bake,
         });
       }
       dirty = true;
@@ -946,19 +974,22 @@ export default function KnowledgeMap({
       for (let dn = 0; dn < drawN; dn++) {
         const item = drawPool[dn];
         if (item.kind === 0) {
-          // storm halo — deterministic puffs, swirling around the poisoned skill
+          // storm halo — the baked puff disc, swirled around the poisoned skill on the
+          // same timing the per-puff loop used: one projected point, one blit
           const hl = halos[item.i];
           const sv = skillVis[hl.skillIdx];
-          const puffS = sv.pf * hl.radius * 2.4;
           const alpha = Math.min(0.8, hl.baseOpacity * (hl.stormId === selectedStormRef.current ? 1.35 : 1));
-          const rot = reducedMotion ? hl.phase : simT * hl.rotSpeed * 12 + hl.phase;
-          for (let j = 0; j < hl.count; j++) {
-            const a = rot + hl.puffA[j];
-            const rr = hl.radius * hl.puffR[j];
-            const yo = hl.puffY[j] * hl.radius;
-            project(sv.x + Math.cos(a) * rr, sv.y + yo, sv.z + Math.sin(a) * rr);
-            drawGlow(sprite.storm, P.x, P.y, puffS * 0.55, alpha * hl.puffO[j]);
-          }
+          const discRot = reducedMotion ? hl.phase : simT * hl.rotSpeed * 12 + hl.phase;
+          project(sv.x, sv.y, sv.z);
+          // the bake spans the whole puff envelope (HALO_ENV radii per half-canvas), so
+          // 2×HALO_ENV radii is the cloud the ~40 puffs used to paint — same overall size
+          const s = sv.pf * hl.radius * 2 * HALO_ENV;
+          ctx.save();
+          ctx.translate(P.x, P.y);
+          ctx.rotate(discRot);
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(hl.bake, -s / 2, -s / 2, s, s);
+          ctx.restore();
         } else if (item.kind === 1) {
           // skill node — glow, mastery core, hover ring, label dial
           const sv = skillVis[item.i];
