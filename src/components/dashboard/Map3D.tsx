@@ -213,8 +213,10 @@ export default function Map3D({
 
     // ---- renderer (transparent — the dark panel behind is the sky) ----
     let engine: WebGLRenderer;
+    const dprCap = Math.min(window.devicePixelRatio || 1, 1.5);
     try {
-      engine = new WebGLRenderer({ canvas, antialias: true, alpha: true });
+      // msaa on top of a >1 device ratio smooths the same pixels twice — skip it there
+      engine = new WebGLRenderer({ canvas, antialias: dprCap <= 1, alpha: true });
     } catch {
       // no WebGL2 here (three dropped WebGL1) — swap in the 2D map, never a dark panel
       glDeadRef.current = true;
