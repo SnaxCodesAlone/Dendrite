@@ -3,7 +3,7 @@ import { resolve } from "path";
 
 export default defineConfig({
   test: {
-    include: ["src/test/**/*.test.ts"],
+    include: ["src/test/**/*.test.ts", "src/lib/report/**/*.test.ts"],
     environment: "node",
   },
   resolve: {
