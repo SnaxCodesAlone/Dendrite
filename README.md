@@ -65,7 +65,7 @@ A wrong answer that matches no signature is labeled `undetected-error` and flagg
 
 **CORE-ONLY MODE.** The console switch suppresses storms, plans, narratives, and tips; raw per-student scores keep flowing. Flip it back and the whole diagnostic layer re-materializes from the evidence the pipeline kept collecting. One click, same data — the ablation that proves the layer's value.
 
-**Report export.** The ⬒ REPORT PDF button typesets the whole mission into a printable teacher report — at-a-glance metrics, per-skill mastery bars, every storm with its verbatim evidence, the reteach plans with their stations, the roster, and the retrieval queue — generated entirely in the browser. A sample: `dendrite-report-sample.pdf` in the repo root.
+**Report export.** The ⬒ REPORT PDF button typesets the whole mission into a printable teacher report — at-a-glance metrics, per-skill mastery bars, every storm with its verbatim evidence, the reteach plans with their stations, the roster, and the retrieval queue — generated entirely in the browser. A sample: `dendrite-sample-report.pdf` in the repo root.
 
 **Augment (optional, bring-your-own-key).** The engine is deterministic and runs fully offline — that is the product. The ✦ AUGMENT panel lets a teacher who *wants* an extra layer paste their own Gemini or OpenAI API key: it lives in that browser's localStorage, calls go straight from the browser to the provider, and the app's server never sees it. With a key, dossiers gain an AI deep-read per storm and the PDF gains an executive read — clearly labeled as generated, always optional, and the deterministic engine never depends on it.
 
@@ -89,19 +89,22 @@ src/
     join/               student join flow
     api/scan/           rooms: create · [code] snapshot · stream (SSE) · join · close · remeasure · ablate
   components/
-    console/            feed, storm cards, dossier, projector mode, student inspector, command palette
-    dashboard/          the 3D knowledge map (Map3D) and its loader
+    console/            feed, storm cards, dossier, projector mode, student inspector, command palette, augment panel
+    dashboard/          the knowledge map — Map3D (WebGL), KnowledgeMap (canvas-2D), the loader
     landing/            hero, architecture, stats, the ablation panel
     ui/                 shared primitives — ablation switch, HUD panels, progress rings
   lib/
     engine/             the deterministic core — rational, parser, rubric, bkt, pathologist, advisors, maestro
+    augment/            the optional byo-key layer — provider call, prompts, cached reads
+    report/             the in-browser pdf report builder
+    perf/               software-rasterizer detection for the engine ladder
     data/               taxonomy, item banks, kits, the seeded cohort
     store.ts            in-memory room lifecycle (create → join → close)
     sfx.ts              WebAudio feedback
-  test/                74 Vitest tests
+  test/                the Vitest suite
 ```
 
-Key files: `src/lib/engine/parser.ts` (the rational parser), `src/lib/engine/bkt.ts` (BKT + simulation/AUC), `src/lib/engine/rubric.ts` (signature evidence fusion), `src/lib/engine/pathologist.ts` (storm clustering), `src/lib/engine/advisors.ts` (policy table, FSRS, readability gate), `src/lib/engine/maestro.ts` (the orchestrator), `src/lib/store.ts` (room lifecycle), `src/lib/data/taxonomy.ts` (the cited taxonomy).
+Key files: `src/lib/engine/parser.ts` (the rational parser), `src/lib/engine/bkt.ts` (BKT + simulation/AUC), `src/lib/engine/rubric.ts` (signature evidence fusion), `src/lib/engine/pathologist.ts` (storm clustering), `src/lib/engine/advisors.ts` (policy table, FSRS, readability gate), `src/lib/engine/maestro.ts` (the orchestrator), `src/lib/store.ts` (room lifecycle), `src/lib/data/taxonomy.ts` (the cited taxonomy), `src/lib/report/analysisPdf.ts` (the in-browser report), `src/lib/augment/call.ts` (the byo-key provider layer), `src/components/dashboard/Map3D.tsx` + `KnowledgeMap.tsx` (the two engines and the ladder between them).
 
 ## Deployment
 
