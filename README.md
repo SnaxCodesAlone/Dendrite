@@ -65,6 +65,10 @@ A wrong answer that matches no signature is labeled `undetected-error` and flagg
 
 **CORE-ONLY MODE.** The console switch suppresses storms, plans, narratives, and tips; raw per-student scores keep flowing. Flip it back and the whole diagnostic layer re-materializes from the evidence the pipeline kept collecting. One click, same data — the ablation that proves the layer's value.
 
+**Report export.** The ⬒ REPORT PDF button typesets the whole mission into a printable teacher report — at-a-glance metrics, per-skill mastery bars, every storm with its verbatim evidence, the reteach plans with their stations, the roster, and the retrieval queue — generated entirely in the browser. A sample: `dendrite-report-sample.pdf` in the repo root.
+
+**Augment (optional, bring-your-own-key).** The engine is deterministic and runs fully offline — that is the product. The ✦ AUGMENT panel lets a teacher who *wants* an extra layer paste their own Gemini or OpenAI API key: it lives in that browser's localStorage, calls go straight from the browser to the provider, and the app's server never sees it. With a key, dossiers gain an AI deep-read per storm and the PDF gains an executive read — clearly labeled as generated, always optional, and the deterministic engine never depends on it.
+
 ## Performance
 
 The knowledge map renders through an engine ladder so it stays smooth on whatever hardware a classroom has:
