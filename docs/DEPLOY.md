@@ -94,3 +94,13 @@ reliable in production, the upgrade path is:
   but bumping Next to ≥14.3 when convenient removes the warning.
 - The worker bundle (`_worker.js`) is ~2.2 MB — comfortably under the
   Pages gzip limit.
+
+## Preview rooms
+
+The seeded demo room (`DEN-4721`) replays the same 28-student cohort on
+every cold start, so a fresh preview URL always has a full scan to explore.
+Rooms a teacher creates live in the worker isolate's memory — on the
+free tier an isolate can restart between requests, which is fine for the
+demo replay and for single-session classroom use (one isolate = one
+teacher's console), but long-lived multi-room hosting needs the Durable
+Objects route above.
