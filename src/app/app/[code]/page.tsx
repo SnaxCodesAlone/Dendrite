@@ -109,6 +109,7 @@ export default function Console() {
   const [qrOpen, setQrOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [projector, setProjector] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [healed, setHealed] = useState(false);
   const [booting, setBooting] = useState(true);
@@ -286,6 +287,18 @@ export default function Console() {
     }
   }
 
+  // the full analysis, typeset for the binder — generated in the browser
+  async function downloadPdf() {
+    if (!snap || pdfBusy) return;
+    setPdfBusy(true);
+    try {
+      const { downloadAnalysisPdf } = await import("@/lib/report/analysisPdf");
+      await downloadAnalysisPdf(snap);
+    } finally {
+      setPdfBusy(false);
+    }
+  }
+
   // ── not found ────────────────────────────────────────────────────────────
   if (notFound) {
     return (
@@ -367,10 +380,12 @@ export default function Console() {
         sseUp={sseUp}
         busy={busy}
         healed={healed}
+        pdfBusy={pdfBusy}
         onAblate={() => action("ablate", { enabled: !!snap?.ablated })}
         onRemeasure={() => action("remeasure")}
         onReplay={() => action("reset")}
         onQr={() => setQrOpen(true)}
+        onPdf={downloadPdf}
         onPalette={() => setPaletteOpen(true)}
         onProjector={() => setProjector(true)}
         onClose={closeThisRoom}

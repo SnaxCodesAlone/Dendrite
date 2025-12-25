@@ -57,10 +57,12 @@ export default function RoomHeader({
   sseUp,
   busy,
   healed,
+  pdfBusy,
   onAblate,
   onRemeasure,
   onReplay,
   onQr,
+  onPdf,
   onPalette,
   onProjector,
   onClose,
@@ -69,10 +71,12 @@ export default function RoomHeader({
   sseUp: boolean;
   busy: string | null;
   healed: boolean;
+  pdfBusy: boolean;
   onAblate: () => void;
   onRemeasure: () => void;
   onReplay: () => void;
   onQr: () => void;
+  onPdf: () => void;
   onPalette: () => void;
   onProjector: () => void;
   onClose?: () => void;
@@ -243,6 +247,18 @@ export default function RoomHeader({
           >
             ⛶ <span className="hidden sm:inline">projector</span>
           </button>
+
+          {/* the full mission analysis, typeset for the binder */}
+          <button
+            onClick={onPdf}
+            disabled={!snap || pdfBusy}
+            aria-label="Download the analysis report as a PDF"
+            className={`${BTN} border-cyan-400/40 bg-cyan-400/10 text-cyan-300 hover:border-cyan-300/70 hover:shadow-glow-cyan disabled:opacity-40 disabled:cursor-not-allowed`}
+            title="Download the full analysis — storms, reteach plans, roster — as a PDF"
+          >
+            ⬒ <span className="hidden sm:inline">{pdfBusy ? "building…" : "report pdf"}</span>
+          </button>
+
 
           <button
             onClick={onQr}
