@@ -63,6 +63,7 @@ export default function RoomHeader({
   onReplay,
   onQr,
   onPdf,
+  onAugment,
   onPalette,
   onProjector,
   onClose,
@@ -77,6 +78,7 @@ export default function RoomHeader({
   onReplay: () => void;
   onQr: () => void;
   onPdf: () => void;
+  onAugment: () => void;
   onPalette: () => void;
   onProjector: () => void;
   onClose?: () => void;
@@ -259,6 +261,15 @@ export default function RoomHeader({
             ⬒ <span className="hidden sm:inline">{pdfBusy ? "building…" : "report pdf"}</span>
           </button>
 
+          {/* the optional ai layer — bring your own key, or run deterministic-only */}
+          <button
+            onClick={onAugment}
+            aria-label="Augment settings — optional AI layer"
+            className={`${BTN} border-violet-400/40 bg-violet-400/10 text-violet-300 hover:border-violet-300/70 hover:shadow-[0_0_18px_rgba(139,92,246,0.4)]`}
+            title="Augment — optional AI layer (bring your own Gemini or OpenAI key)"
+          >
+            ✦ <span className="hidden lg:inline">augment</span>
+          </button>
 
           <button
             onClick={onQr}

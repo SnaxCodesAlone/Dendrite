@@ -32,6 +32,7 @@ import WaitingRoom from "@/components/console/WaitingRoom";
 import QrModal from "@/components/console/QrModal";
 import StudentInspector from "@/components/console/StudentInspector";
 import ProjectorMode from "@/components/console/ProjectorMode";
+import AugmentPanel from "@/components/console/AugmentPanel";
 import Ticker from "@/components/ui/Ticker";
 import { AGENTS } from "@/lib/data/taxonomy";
 
@@ -109,6 +110,7 @@ export default function Console() {
   const [qrOpen, setQrOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [projector, setProjector] = useState(false);
+  const [augmentOpen, setAugmentOpen] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [healed, setHealed] = useState(false);
@@ -287,13 +289,34 @@ export default function Console() {
     }
   }
 
-  // the full analysis, typeset for the binder — generated in the browser
+  // the full analysis, typeset for the binder — the deterministic report lands
+  // instantly; a saved augment key adds the executive read + cached storm reads
   async function downloadPdf() {
     if (!snap || pdfBusy) return;
     setPdfBusy(true);
     try {
-      const { downloadAnalysisPdf } = await import("@/lib/report/analysisPdf");
-      await downloadAnalysisPdf(snap);
+      const [{ downloadAnalysisPdf }, augment, { getAugmentConfig }] = await Promise.all([
+        import("@/lib/report/analysisPdf"),
+        import("@/lib/augment/reads"),
+        import("@/lib/augment/keys"),
+      ]);
+      let extras: Parameters<typeof downloadAnalysisPdf>[1] = undefined;
+      const cachedReads = () => {
+        const stormReads = augment.allStormReads();
+        return Object.keys(stormReads).length > 0 ? stormReads : undefined;
+      };
+      if (getAugmentConfig()) {
+        try {
+          const aiSummary = await augment.augmentClassSummary(snap);
+          extras = { aiSummary, stormReads: cachedReads() };
+        } catch {
+          // the report never depends on the augment layer — fall back to deterministic
+          extras = { stormReads: cachedReads() };
+        }
+      } else {
+        extras = { stormReads: cachedReads() };
+      }
+      await downloadAnalysisPdf(snap, extras);
     } finally {
       setPdfBusy(false);
     }
@@ -386,6 +409,7 @@ export default function Console() {
         onReplay={() => action("reset")}
         onQr={() => setQrOpen(true)}
         onPdf={downloadPdf}
+        onAugment={() => setAugmentOpen(true)}
         onPalette={() => setPaletteOpen(true)}
         onProjector={() => setProjector(true)}
         onClose={closeThisRoom}
@@ -568,6 +592,8 @@ export default function Console() {
       </div>
 
       <QrModal open={qrOpen} code={snap?.code ?? code ?? ""} className={snap?.className} onClose={() => setQrOpen(false)} />
+
+      <AugmentPanel open={augmentOpen} onClose={() => setAugmentOpen(false)} />
 
       {projector && snap && (
         <ProjectorMode snap={snap} onClose={() => setProjector(false)} />
