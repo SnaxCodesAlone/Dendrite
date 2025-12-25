@@ -27,11 +27,13 @@ The teacher builds a room at mission control — name the class, pick a curated 
 
 A CORE-ONLY MODE switch in the console strips the diagnostic layer — storms, plans, schedules, notes — down to raw scores, then re-materializes it from the collected evidence. One click shows exactly what the diagnostic layer is worth.
 
+At the end of class, one button typesets the whole mission into a printable PDF report — metrics, per-skill mastery, every storm with its verbatim evidence, the reteach plans, the roster, the retrieval queue — generated entirely in the browser. And for teachers who want an extra layer, an optional augment panel accepts their own Gemini or OpenAI key (stored in their browser, called peer-to-peer, never sent to our servers) to add clearly-labeled AI deep-reads to dossiers and the report. The deterministic engine runs fully without it — that is the point.
+
 ## How we built it
 
 Determinism was the design rule from day one. The analytical core is pure, rule-based TypeScript: a recursive-descent rational parser (mixed numbers, decimals, number words, conclusion-first writing, self-corrections), a rubric that scores by cross-multiplied equality over exact rationals, a BKT filter per skill, signature-based misconception matching over a nine-entry cited taxonomy, agglomerative storm clustering, a policy table for reteach plans, the FSRS scheduler for retrieval timing, and a Flesch-formula readability gate on every parent note.
 
-Maestro, the orchestrator, runs the eight agents over a typed event bus with per-agent timing and contract checks, streaming every event to the teacher's console over server-sent events. The console is Next.js 14 with a three.js WebGL knowledge map (instanced student particles, storm halos, orbit controls) plus a command palette, projector mode, and a per-student inspector; the student join flow is a simple responsive form. The whole suite is 74 Vitest tests, including a BKT predictive-validity test (AUC > 0.75 over 500 simulated learners, ~3,500 predictions), a full-cohort ablation run that must produce zero diagnostic outputs, and a regression test holding seeded answers to 100% agreement with intended diagnoses.
+Maestro, the orchestrator, runs the eight agents over a typed event bus with per-agent timing and contract checks, streaming every event to the teacher's console over server-sent events. The console is Next.js 14 with a three.js WebGL knowledge map (instanced student particles, storm halos, orbit controls) plus a command palette, projector mode, and a per-student inspector; the student join flow is a simple responsive form. The map renders through an engine ladder — a frame-time governor sheds decoration tiers on weak GPUs, and software-rasterized machines drop to a zero-dependency canvas-2D engine with the same interaction contract — so it stays smooth on classroom hardware. The report is typeset client-side with jsPDF. The whole suite is 121 Vitest tests, including a BKT predictive-validity test (AUC > 0.75 over 500 simulated learners, ~3,500 predictions), a full-cohort ablation run that must produce zero diagnostic outputs, and a regression test holding seeded answers to 100% agreement with intended diagnoses.
 
 ## Challenges
 
@@ -43,7 +45,8 @@ Maestro, the orchestrator, runs the eight agents over a typed event bus with per
 
 - The full loop — scan, diagnose, treat, re-measure — runs on pure code with zero configuration.
 - The ablation switch: the diagnostic layer's value is demonstrable, not asserted.
-- 74 green tests; evidence-linked diagnoses with verbatim student quotes; a live 3D class map a teacher can read from the back of the room.
+- 121 green tests; evidence-linked diagnoses with verbatim student quotes; a live class map a teacher can read from the back of the room; a take-home PDF report.
+- The map holds ~55fps on the software-rendered machines that actually sit in classrooms.
 
 ## What we learned
 
@@ -53,7 +56,7 @@ Maestro, the orchestrator, runs the eight agents over a typed event bus with per
 
 ## Built with
 
-Next.js 14, TypeScript, three.js, Tailwind CSS, WebAudio, server-sent events, Bun, Vitest.
+Next.js 14, TypeScript, three.js, jsPDF, Tailwind CSS, WebAudio, server-sent events, Bun, Vitest.
 
 ## Links
 
