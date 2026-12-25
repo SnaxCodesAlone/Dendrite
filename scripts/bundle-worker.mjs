@@ -115,6 +115,21 @@ const helperMatch = src.match(helper);
 if (!helperMatch) fail("doImport helper not found in the generated worker.");
 src = src.replace(helper, (_, name, arg) => `async function ${name}(${arg}){return __dendriteImport(${arg})}`);
 
+// the routes-isolation proxy keeps per-route `globalThis` overrides so
+// route modules can't stomp each other's state — the app's session store
+// is the one global that MUST cross routes (the /api/scan create hands a
+// room to the /[code] read paths), so it joins the shared-props set the
+// adapter reserves for legitimately shared globals.
+const SHARED_SET = 'new Set(["_nextOriginalFetch","fetch","__incrementalCache"])';
+if (!src.includes(SHARED_SET)) {
+  fail(
+    "routes-isolation shared-properties set not found — the adapter's isolation template changed; re-check the patch."
+  );
+}
+src = src.replace(
+  SHARED_SET,
+  'new Set(["_nextOriginalFetch","fetch","__incrementalCache","__dendriteStore"])'
+);
 
 // anything else computed would break at runtime — refuse to build blind
 const leftovers = [...src.matchAll(/import\((?!['"])([^)]{1,160}?)\)/g)];
