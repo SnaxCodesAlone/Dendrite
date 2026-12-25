@@ -6,11 +6,11 @@ Live class diagnostics for written fraction reasoning: scan the room, watch the 
 
 DENDRITE is a diagnostic instrument for the classroom. A teacher launches a scan room; students join with a code from any device — no accounts — and answer open-response fraction items, writing their reasoning in their own words. Eight deterministic agents read those answers live. A recursive-descent parser turns messy student writing into exact rational numbers; a rubric scores them by cross-multiplied fraction equality, never floating point; a Bayesian Knowledge Tracing filter updates per-skill mastery posteriors; and every wrong answer is matched to a documented misconception from a nine-entry research taxonomy.
 
-When several students share the same wrong mental model, a storm forms — visible in real time on a 3D knowledge map of the class. Every storm opens into a dossier: verbatim student quotes as evidence, the research citation, a three-station reteach plan drawn from a fixed policy table, a spaced-retrieval schedule per student, and a parent-note draft behind a grade-8 readability gate. A CORE-ONLY MODE switch on the console strips the diagnostic layer down to raw scores and back — the ablation that shows exactly what that layer is worth. The whole engine is rule-based code: 74 tests, zero configuration, no external services.
+When several students share the same wrong mental model, a storm forms — visible in real time on a 3D knowledge map of the class. Every storm opens into a dossier: verbatim student quotes as evidence, the research citation, a three-station reteach plan drawn from a fixed policy table, a spaced-retrieval schedule per student, and a parent-note draft behind a grade-8 readability gate. A CORE-ONLY MODE switch on the console strips the diagnostic layer down to raw scores and back — the ablation that shows exactly what that layer is worth. The whole engine is rule-based code: 136 tests, zero configuration, no external services.
 
 ## Live demo
 
-<https://dendrite.pages.dev> — open the console at `/app`, build a room, join it from your phone.
+<https://dendrite-forgehacks-tcc8.zai-ai.site> — open the console at `/app`, build a room, join it from your phone. Self-hosting on Cloudflare Workers is one repo-connect away (below) — the deployed worker URL gets the same app.
 
 ## Quickstart
 
@@ -19,7 +19,7 @@ Requires [Bun](https://bun.sh).
 ```bash
 bun install
 bun run dev     # http://localhost:3000 — mission control at /app
-bun run test    # 74 tests
+bun run test    # 136 tests
 ```
 
 The suite covers the rational parser, rubric signatures, BKT math, storm clustering, FSRS intervals, the readability gate, room lifecycle, custom kits, and full-pipeline runs. It includes a BKT predictive-validity test (AUC > 0.75 over 500 simulated learners, ~3,500 predictions), a full-cohort ablation run, and a cohort-level regression test at 100% agreement.
@@ -108,15 +108,14 @@ Key files: `src/lib/engine/parser.ts` (the rational parser), `src/lib/engine/bkt
 
 ## Deployment
 
-### Cloudflare Pages
+### Cloudflare Workers
 
-1. Push the repo to GitHub or GitLab.
-2. Cloudflare dashboard → Workers & Pages → Create → Pages → Connect to Git → select the repo.
-3. Framework preset: **Next.js**. Build command: `bun run build:pages`. Build output directory: `.vercel/output/static` — the static bundle the adapter emits.
-4. Settings → Functions → Compatibility flags: add `nodejs_compat` (preview and production).
-5. Environment variables: none. No keys, no external services.
+1. Push the repo to GitHub.
+2. Cloudflare dashboard → Workers & Pages → Create → Import a repository → select the repo (it creates the `dendrite` worker).
+3. Leave the deploy command at its default (`npx wrangler deploy`) — the checked-in `wrangler.toml` carries the whole pipeline: the next-on-pages adapter build, the single-file worker entrypoint, and the static assets.
+4. Nothing else: no build command to fill in, no environment variables, no keys.
 
-Full deployment notes — wrangler CLI route, local worker preview, and edge-state behavior — are in [docs/DEPLOY.md](docs/DEPLOY.md). The seeded demo room replays the same cohort on every cold start, so the preview always has a full scan to explore; live rooms live in the worker isolate's memory.
+Full deployment notes — why the adapter output needs the single-file bundle step, the local worker preview, and how isolate sharding behaves — are in [docs/DEPLOY.md](docs/DEPLOY.md). The seeded demo room replays the same cohort on every cold start, so a fresh deployment always has a full scan to explore; live rooms live in the worker isolate's memory.
 
 ### Self-host
 
@@ -128,7 +127,7 @@ bun start        # one Node process serves the app
 ## Limitations
 
 - **In-memory store.** Rooms live in a single process (`src/lib/store.ts`); a restart clears them, and two server instances never see each other's sessions. Fine for one classroom at a time. The engine (`src/lib/engine/*`) is pure, store-free, and portable.
-- **Isolates on Pages.** Each Cloudflare Pages isolate keeps its own memory, so a room survives only while requests keep hitting the same isolate. Acceptable for a demo or one class session; back the store with D1 or Durable Objects for multi-class use.
+- **Isolates on Workers.** Each Cloudflare isolate keeps its own memory, so a teacher room survives while requests keep hitting the same isolate. The demo room re-seeds itself anywhere, the replay timeline survives isolate churn, and the console/join paths retry transient 404s from isolate misses — but multi-class hosting still wants Durable Objects.
 - **Scale caps.** Seats: 10–60 per scan. Event log: 4,000 entries, oldest trimmed. Live rooms per server: 12.
 
 ## License
