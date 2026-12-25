@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.1 — deploy hardening, the Workers pipeline (Dec 2026)
+
+The Cloudflare build pipeline runs a bare `npx wrangler deploy` with no
+separate build step — the repo now carries the whole deploy in `wrangler.toml`.
+
+### The deploy
+- `wrangler.toml` converted from a Pages config to a Workers config: `[build]` runs the adapter inside wrangler, `main` is the bundled worker, `[assets]` serves the static half off the edge.
+- `scripts/bundle-worker.mjs`: next-on-pages emits a directory-of-modules worker whose route handlers are resolved at runtime through computed `import()` calls — Pages uploads that tree, `wrangler deploy` can't bundle it. The step registers every module behind lazy loaders, rewrites the two computed import sites, and bundles to a single ~740 KB-gzipped worker. Asserts every patch: an adapter update breaks the build, not the deploy.
+- `__dendriteStore` pinned as a shared global across the adapter's per-route isolation, so the create route hands rooms to the read routes (they were invisible to each other before — a teacher room 404'd from the console that created it).
+- `build:pages` used to run `next build` twice; it's `build:worker` now, and `preview:worker` (`wrangler dev`) previews the actual deployable bundle.
+
+### Serverless-proofing the demo
+- The seeded replay left its `setTimeout` chain behind: serverless isolates cancel timers the moment the request that scheduled them completes, which froze the demo at whatever request happened to seed it. The cohort now streams in on a deterministic wall-clock ladder (`pumpReplay`): every API read is a heartbeat, an open SSE stream ticks it once a second, and a small interval driver keeps long-lived node processes moving. Idempotent by cursor — concurrent pumps can't double-ingest.
+- The console polls immediately when the stream drops (no 20-second blind boot), and the console/join paths retry transient 404s a few times before calling a room dead — isolate sharding made fresh rooms flicker.
+
+### Testing
+- 136 tests (was 121): +7 replay-pump cases (deadline ladders, wall-clock advance, resume, finalize) and +8 deploy-config guards (the worker entrypoint, assets binding, build step, and the bundle script's patch sites can't be quietly reverted).
+
 ## v1.0 — ForgeHacks build (Dec 2025)
 
 The full loop — scan, diagnose, treat, re-measure — with everything below landing during the hackathon window.
