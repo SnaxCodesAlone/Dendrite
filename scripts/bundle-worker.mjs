@@ -129,8 +129,9 @@ await build({
   format: "esm",
   platform: "neutral",
   target: "es2022",
-  // node builtins stay native — nodejs_compat provides them
-  external: ["node:*"],
+  // node builtins stay native — nodejs_compat provides them. The adapter's
+  // own build keeps the same three external forms, so we mirror them.
+  external: ["node:*", "async_hooks", "cloudflare:*"],
   logLevel: "warning",
   sourcemap: false,
   metafile: false,
