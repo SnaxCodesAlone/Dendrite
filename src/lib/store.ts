@@ -12,10 +12,27 @@ import { ITEMS } from "./data/items";
 import { fmtRat } from "./engine/rational";
 import { FRACTIONS_FULL, Kit, studentItems } from "./data/kits";
 
+interface PumpShape {
+  /** wave-1 students already ingested */
+  cursor: number;
+  /** wave-1 wall-clock start (ms) */
+  start: number;
+  /** wave-2 students already ingested */
+  waveCursor: number;
+  /** wave-2 wall-clock start; 0 until the re-measure opens */
+  waveStart: number;
+  /** students caught inside a storm when wave 2 opened — the treated group */
+  treated?: Set<string>;
+  /** node-process driver; serverless cancels it with its request, and
+   *  pumpReplay() calls from live requests carry the timeline on */
+  driver: ReturnType<typeof setInterval> | null;
+}
+
 interface StoreShape {
   sessions: Map<string, ScanSession & { maestro: Maestro }>;
   timers: Map<string, ReturnType<typeof setTimeout>[]>;
   metas: Map<string, RoomMeta>;
+  pumps: Map<string, PumpShape>;
 }
 
 /** Teacher-facing metadata for a room ("scan"). Demo rooms are pre-seeded;
@@ -34,11 +51,17 @@ export interface RoomMeta {
 const g = globalThis as unknown as { __dendriteStore?: StoreShape };
 const store: StoreShape =
   g.__dendriteStore ??
-  (g.__dendriteStore = { sessions: new Map(), timers: new Map(), metas: new Map() });
+  (g.__dendriteStore = {
+    sessions: new Map(),
+    timers: new Map(),
+    metas: new Map(),
+    pumps: new Map(),
+  });
 // hot-reload / old-process migration: patch missing maps in place
 if (!store.sessions) store.sessions = new Map();
 if (!store.timers) store.timers = new Map();
 if (!store.metas) store.metas = new Map();
+if (!store.pumps) store.pumps = new Map();
 
 export const DEMO_CODE = "DEN-4721";
 export const MAX_SCAN_STUDENTS = 60;
@@ -67,7 +90,12 @@ export function getSession(code: string): (ScanSession & { maestro: Maestro }) |
   if (code === DEMO_CODE && !store.sessions.has(DEMO_CODE)) {
     createDemoSession();
   }
-  return store.sessions.get(code);
+  const s = store.sessions.get(code);
+  // a read is a heartbeat: serverless isolates cancel timers the moment
+  // the request that scheduled them completes, so the replay timeline
+  // catches up on every touch instead of drifting when nobody ticks it
+  if (s?.replaying) pumpReplay(s);
+  return s;
 }
 
 export function getRoomMeta(code: string): RoomMeta | undefined {
@@ -114,11 +142,13 @@ export function closeRoom(code: string): boolean {
   if (!s) return false;
   const timers = store.timers.get(code) ?? [];
   timers.forEach(clearTimeout);
+  stopDriver(code);
   s.subscribers.clear();
   s.status = "complete";
   store.sessions.delete(code);
   store.timers.delete(code);
   store.metas.delete(code);
+  store.pumps.delete(code);
   return true;
 }
 
@@ -188,21 +218,75 @@ export function createDemoSession(): ScanSession & { maestro: Maestro } {
 }
 
 /**
- * Timed replay: submit each seeded student's REAL answers through the real
- * pipeline, staggered ~1.4s apart — the dashboard watches the class scan
- * stream in live. Deterministic order, real computation.
+ * Timed replay, serverless-proofed. The seeded cohort streams in on a
+ * deterministic wall-clock timeline (replayDeadline): submit each student's
+ * REAL answers through the real pipeline so the dashboard watches the class
+ * scan arrive live.
+ *
+ * The original setTimeout chain died on serverless runtimes — isolates
+ * cancel timers the moment the request that scheduled them completes,
+ * which froze the replay at whatever request happened to seed it. The
+ * timeline now advances via pumpReplay() calls: every API read is a
+ * heartbeat (see getSession), the SSE stream ticks it once a second, and
+ * a small interval driver keeps long-lived node processes moving without
+ * any viewer attached. The cursor moves synchronously, so concurrent pumps
+ * can never double-ingest a student.
  */
-export function scheduleReplay(s: ScanSession & { maestro: Maestro }, fromIndex = 0) {
-  const timers: ReturnType<typeof setTimeout>[] = store.timers.get(s.code) ?? [];
-  store.timers.set(s.code, timers);
-  let i = fromIndex;
-  const step = () => {
-    if (i >= COHORT.length) {
-      s.replaying = false;
-      void s.maestro.finalize();
-      return;
+
+/** Deadline (ms after replay start) for seeded student i — pure, so any
+ *  request holding the session can compute who is due without coordination. */
+export function replayDeadline(i: number): number {
+  let t = 400;
+  for (let k = 1; k <= i; k++) t += 900 + ((k * 2654435761) % 900);
+  return t;
+}
+
+/** Same deterministic ladder for the re-measure wave, which runs faster. */
+export function waveDeadline(i: number): number {
+  let t = 0;
+  for (let k = 1; k <= i; k++) t += 500 + ((k * 2654435761) % 500);
+  return t;
+}
+
+function stopDriver(code: string) {
+  const p = store.pumps.get(code);
+  if (p?.driver) {
+    clearInterval(p.driver);
+    p.driver = null;
+  }
+}
+
+function startDriver(s: ScanSession & { maestro: Maestro }) {
+  const p = store.pumps.get(s.code);
+  if (!p || p.driver) return;
+  p.driver = setInterval(() => pumpReplay(s), 250);
+}
+
+/** Ingest every student whose deadline has passed. Idempotent via the
+ *  cursor; safe to call from any request, any number of times. */
+export function pumpReplay(s: ScanSession & { maestro: Maestro }) {
+  const p = store.pumps.get(s.code);
+  if (!p || !s.replaying) return;
+  const now = Date.now();
+
+  // wave 2 — the re-measure, parallel forms out to the same class
+  if (p.waveStart) {
+    while (p.waveCursor < COHORT.length) {
+      if (p.waveStart + waveDeadline(p.waveCursor) > now) break;
+      remeasureIngest(s, COHORT[p.waveCursor], p.treated ?? new Set<string>());
+      p.waveCursor++;
     }
-    const seed = COHORT[i++];
+    if (p.waveCursor >= COHORT.length) {
+      s.replaying = false;
+      stopDriver(s.code);
+      void s.maestro.finalize();
+    }
+    return;
+  }
+
+  // wave 1 — the scan streaming in
+  while (p.cursor < COHORT.length && p.start + replayDeadline(p.cursor) <= now) {
+    const seed = COHORT[p.cursor++];
     const answers = resolveSeed(seed);
     void s.maestro
       .ingest({ id: seed.id, name: seed.name, live: false }, answers)
@@ -210,10 +294,70 @@ export function scheduleReplay(s: ScanSession & { maestro: Maestro }, fromIndex 
         // periodically refresh class-level storms so the map evolves live
         if (s.students.size % 4 === 0) s.maestro.recomputeStorms();
       });
-    const jitter = 900 + ((i * 2654435761) % 900);
-    timers.push(setTimeout(step, jitter));
-  };
-  timers.push(setTimeout(step, 400));
+  }
+  if (p.cursor >= COHORT.length) {
+    s.replaying = false;
+    stopDriver(s.code);
+    void s.maestro.finalize();
+  }
+}
+
+/** One wave-2 ingest: parallel forms — students who were diagnosed, got the
+ *  intervention and engaged now fix their signature (deterministic 70% of
+ *  engaged storm members). The pipeline must READ the learning, not delete
+ *  evidence. */
+function remeasureIngest(
+  s: ScanSession & { maestro: Maestro },
+  seed: (typeof COHORT)[number],
+  treated: Set<string>
+) {
+  const answers = resolveSeed(seed);
+  const rand = (n: number) => Math.abs(Math.sin(n * 999) * 10000) % 1;
+  const engaged = rand(seed.id.charCodeAt(1) * 7) < 0.8; // 80% engaged
+  const fixedIt = treated.has(seed.id) && engaged && rand(seed.id.charCodeAt(2) * 13) < 0.7;
+  if (fixedIt) {
+    // PARALLEL FORMS: replace signature answers with parseable corrected
+    // counterparts — the pipeline must READ the learning, not delete evidence.
+    const postFix = [
+      "i checked my work this time",
+      "used the station trick, number line",
+      "we fixed this one in small group",
+      "i remembered from the practice set",
+    ];
+    let fi = 0;
+    for (const [itemId, raw] of Object.entries(answers)) {
+      const r = scoreAnswer(itemId, raw);
+      if (r.bucket !== "correct") {
+        const item = ITEMS.find((x) => x.id === itemId);
+        const label = item?.type === "choice" ? (item.correctLabel ?? raw) : fmtRat(item!.correct);
+        answers[itemId] = `${label} — ${postFix[fi++ % postFix.length]}`;
+      }
+    }
+  } else if (treated.has(seed.id) && !engaged) {
+    s.maestro.emit("gardener", `${seed.name} missed the follow-up retrieval window (lapsed)`, {
+      level: "warn",
+    });
+  }
+  void s.maestro
+    .ingest({ id: seed.id, name: seed.name, live: false }, answers)
+    .then(() => {
+      if (s.students.size % 4 === 0) s.maestro.recomputeStorms();
+    });
+}
+
+/** Open (or resume) the demo replay. fromIndex resumes the timeline as if
+ *  the first fromIndex students had already arrived. */
+export function scheduleReplay(s: ScanSession & { maestro: Maestro }, fromIndex = 0) {
+  store.pumps.set(s.code, {
+    cursor: fromIndex,
+    start: Date.now() - (fromIndex > 0 ? replayDeadline(fromIndex - 1) : 0),
+    waveCursor: 0,
+    waveStart: 0,
+    driver: null,
+  });
+  s.replaying = true; // the pump only advances an open replay
+  startDriver(s);
+  pumpReplay(s);
 }
 
 /**
@@ -221,11 +365,24 @@ export function scheduleReplay(s: ScanSession & { maestro: Maestro }, fromIndex 
  * Students who were diagnosed with a misconception and received the
  * intervention now answer the parallel forms — storm members who engaged
  * fix their signature (deterministic 70% of engaged storm members).
+ * The wave advances on the same pumpReplay() timeline as wave 1, so it
+ * keeps flowing across requests and isolates.
  */
 export function remeasure(s: ScanSession & { maestro: Maestro }) {
   const storms = s.maestro.recomputeStorms();
   const treated = new Set<string>();
   for (const st of storms) for (const stu of st.students) treated.add(stu.studentId);
+  const p = store.pumps.get(s.code) ?? {
+    cursor: COHORT.length,
+    start: 0,
+    waveCursor: 0,
+    waveStart: 0,
+    driver: null,
+  };
+  p.waveCursor = 0;
+  p.waveStart = Date.now();
+  p.treated = treated;
+  store.pumps.set(s.code, p);
   s.wave = 2;
   s.status = "live";
   s.replaying = true; // guard: the route 409s further remeasures until this wave settles
@@ -233,52 +390,8 @@ export function remeasure(s: ScanSession & { maestro: Maestro }) {
     engine: "sys",
     level: "ok",
   });
-  const rand = (n: number) => Math.abs(Math.sin(n * 999) * 10000) % 1;
-  let i = 0;
-  const step = () => {
-    if (i >= COHORT.length) {
-      s.replaying = false;
-      void s.maestro.finalize();
-      return;
-    }
-    const seed = COHORT[i++];
-    const answers = resolveSeed(seed);
-    const engaged = rand(seed.id.charCodeAt(1) * 7) < 0.8; // 80% engaged
-    const fixedIt = treated.has(seed.id) && engaged && rand(seed.id.charCodeAt(2) * 13) < 0.7;
-    if (fixedIt) {
-      // PARALLEL FORMS: replace signature answers with parseable corrected
-      // counterparts — the pipeline must READ the learning, not delete evidence.
-      const postFix = [
-        "i checked my work this time",
-        "used the station trick, number line",
-        "we fixed this one in small group",
-        "i remembered from the practice set",
-      ];
-      let fi = 0;
-      for (const [itemId, raw] of Object.entries(answers)) {
-        const r = scoreAnswer(itemId, raw);
-        if (r.bucket !== "correct") {
-          const item = ITEMS.find((x) => x.id === itemId);
-          const label = item?.type === "choice" ? (item.correctLabel ?? raw) : fmtRat(item!.correct);
-          answers[itemId] = `${label} — ${postFix[fi++ % postFix.length]}`;
-        }
-      }
-    } else if (treated.has(seed.id) && !engaged) {
-      s.maestro.emit("gardener", `${seed.name} missed the follow-up retrieval window (lapsed)`, {
-        level: "warn",
-      });
-    }
-    void s.maestro
-      .ingest({ id: seed.id, name: seed.name, live: false }, answers)
-      .then(() => {
-        if (s.students.size % 4 === 0) s.maestro.recomputeStorms();
-      });
-    const jitter = 500 + ((i * 2654435761) % 500);
-    const timers = store.timers.get(s.code) ?? [];
-    store.timers.set(s.code, timers);
-    timers.push(setTimeout(step, jitter));
-  };
-  step();
+  startDriver(s);
+  pumpReplay(s);
 }
 
 export function resetDemo(): ScanSession & { maestro: Maestro } {
@@ -286,11 +399,13 @@ export function resetDemo(): ScanSession & { maestro: Maestro } {
   if (old) {
     const timers = store.timers.get(DEMO_CODE) ?? [];
     timers.forEach(clearTimeout);
+    stopDriver(DEMO_CODE);
     old.subscribers.clear();
     old.status = "complete";
   }
   store.sessions.delete(DEMO_CODE);
   store.timers.delete(DEMO_CODE);
+  store.pumps.delete(DEMO_CODE);
   return createDemoSession();
 }
 
