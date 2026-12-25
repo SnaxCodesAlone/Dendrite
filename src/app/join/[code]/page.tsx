@@ -266,16 +266,23 @@ export default function Join() {
 
   // a refresh on gym-floor wifi must not eat a kid's eight answers
   useEffect(() => {
-    // preflight: a dead room code must fail NOW, not after 8 questions
-    fetch(`/api/scan/${code}`, { cache: "no-store" })
-      .then((r) => {
-        if (r.status === 404) {
-          setDead(true);
-          return null;
+    // preflight: a dead room code must fail NOW, not after 8 questions —
+    // but a room created seconds ago can 404 on one isolate while it lives
+    // on another (serverless sharding), so look a few times before calling
+    // the code dead
+    (async () => {
+      try {
+        let r: Response | null = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          r = await fetch(`/api/scan/${code}`, { cache: "no-store" });
+          if (r.status !== 404) break;
+          if (attempt < 2) await new Promise((res) => setTimeout(res, 400 * (attempt + 1)));
         }
-        return r.json();
-      })
-      .then((d) => {
+        if (r?.status === 404) {
+          setDead(true);
+          return;
+        }
+        const d = r ? await r.json() : null;
         if (d && typeof d.className === "string") {
           setRoom({
             className: d.className,
@@ -285,10 +292,10 @@ export default function Join() {
           });
           if (Array.isArray(d.items) && d.items.length) setItems(d.items);
         }
-      })
-      .catch(() => {
+      } catch {
         /* offline — let the submit path surface the real error */
-      });
+      }
+    })();
     try {
       const raw = sessionStorage.getItem(draftKey(code));
       if (raw) {
@@ -338,12 +345,23 @@ export default function Join() {
     const ctrl = new AbortController();
     const to = setTimeout(() => ctrl.abort(), 20000);
     try {
-      const r = await fetch(`/api/scan/${code}/join`, {
+      let r = await fetch(`/api/scan/${code}/join`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, answers: final }),
         signal: ctrl.signal,
       });
+      // a fresh room can 404 on one isolate while living on another —
+      // retry the submit rather than bounce eight answered questions
+      for (let attempt = 0; attempt < 3 && r.status === 404; attempt++) {
+        await new Promise((res) => setTimeout(res, 500 * (attempt + 1)));
+        r = await fetch(`/api/scan/${code}/join`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, answers: final }),
+          signal: ctrl.signal,
+        });
+      }
       if (!r.ok) {
         // surface the server's honest reason (class full, throttled) — never mask it
         const why = await r.json().catch(() => null);
