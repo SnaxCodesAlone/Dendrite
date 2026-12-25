@@ -1,106 +1,140 @@
-# Deploying DENDRITE to Cloudflare Pages
+# Deploying DENDRITE to Cloudflare Workers
 
 The app is a Next.js 14 App Router project whose API routes and dynamic
-pages all run on the **Edge Runtime** (see `export const runtime = "edge"` in
-`src/app/api/**` and the `/app/[code]` + `/join/[code]` layouts). That makes
-it deployable on Cloudflare Pages via
-[`@cloudflare/next-on-pages`](https://github.com/cloudflare/next-on-pages),
-which compiles the app into a single `_worker.js` service bundle.
+pages all run on the **Edge Runtime** (see `export const runtime = "edge"`
+in `src/app/api/**` and the `/app/[code]` + `/join/[code]` layouts).
+Cloudflare's build pipeline (Workers Builds) clones the repo, runs
+`bun install`, and then executes exactly one deploy command — the default
+`npx wrangler deploy` — with **no separate build step**. Everything the
+deploy needs therefore lives in `wrangler.toml`:
 
-## What's already in the repo
-
-| File | Purpose |
+| Piece | What it does |
 | --- | --- |
-| `next.config.mjs` | `experimental.appDirInWorker` (required by next-on-pages); the standalone `output` mode is opt-in via an env flag and off by default — the Pages build uses the default output |
-| `wrangler.toml` | Pages project name `dendrite`, compatibility date `2024-12-01`, `nodejs_compat` flag, and the build output directory |
-| `package.json` scripts | `build:pages` = `next build && next-on-pages` · `preview:pages` = local worker preview on port 8788 |
+| `[build]` | wrangler itself runs the [`@cloudflare/next-on-pages`](https://github.com/cloudflare/next-on-pages) adapter, then `scripts/bundle-worker.mjs` |
+| `main` | `.vercel/output/worker.js` — the single-file worker the bundle step emits |
+| `[assets]` | `.vercel/output/static` — the adapter's static output, served straight off the edge (`env.ASSETS`) |
+| compatibility | `2024-12-01` + `nodejs_compat` (the SSE route needs it) |
 
-## Option A — Cloudflare dashboard (Git integration)
+## Why the bundle step exists
 
-1. Push this repo to GitHub or GitLab.
-2. In the Cloudflare dashboard: **Workers & Pages → Create → Pages tab →
-   Connect to Git**, pick the repo and production branch.
-3. In **Build settings**:
-   - **Framework preset:** Next.js
-   - **Build command:** `npx @cloudflare/next-on-pages@1`
-   - **Build output directory:** leave **empty** — next-on-pages emits its
-     static bundle itself, and the checked-in `wrangler.toml` already
-     points `pages_build_output_dir` at it.
-4. In **Environment variables**, add `NODE_VERSION = 20` (Next 14 needs
-   Node ≥ 18; Cloudflare's default is 18).
-5. **Save and Deploy.** First build takes a few minutes.
-6. Verify compatibility settings (the checked-in `wrangler.toml` supplies
-   them, but confirm under **Settings → Functions**): compatibility date
-   `2024-12-01` and flag `nodejs_compat` for both *Production* and
-   *Preview*. The SSE stream route will 500 with
-   "Code 1003 worker crashed" style errors if `nodejs_compat` is missing.
+next-on-pages emits a directory-of-modules worker — `_worker.js/index.js`
+plus `_worker.js/__next-on-pages-dist__/**` — whose route handlers, cache
+adaptor and payload modules are resolved at **runtime** through computed
+`import(...)` calls driven by a build manifest. Cloudflare *Pages* uploads
+that tree as a module directory, but `wrangler deploy` (Workers) bundles a
+single entrypoint with esbuild, which cannot follow computed imports — a
+naive config silently ships a ~60 KB worker with no app inside it.
 
-## Option B — Wrangler CLI (no Git hookup)
+`scripts/bundle-worker.mjs` runs after the adapter and:
+
+1. collects every module under `__next-on-pages-dist__/` into a **lazy
+   loader registry** (esbuild can bundle literal dynamic imports),
+2. rewrites the two computed import sites — the router's
+   `import(item.entrypoint)` and the adapter's `doImport()` helper — to
+   route through that registry,
+3. marks `__dendriteStore` as a **shared global**: the adapter isolates
+   each route's `globalThis` writes in per-route override maps (its fix
+   for cross-route state pollution), which would otherwise keep the
+   `/api/scan` create and the `/[code]` read paths in separate stores,
+4. esbuild-bundles the patched entry into `.vercel/output/worker.js`
+   (~3 MB, ~740 KB gzipped — inside the 3 MB free-tier limit),
+5. removes `_worker.js/` from the static directory so the server bundle
+   is never uploaded as a public asset.
+
+Every shape it patches is asserted — if a future adapter version changes
+the generated code, the build fails loudly instead of deploying a broken
+worker (`src/test/deploy-config.test.ts` guards the config file itself).
+
+## Option A — Cloudflare dashboard (Workers Builds)
+
+1. Push this repo to GitHub.
+2. In the Cloudflare dashboard: **Workers & Pages → Create → Import a
+   repository**, pick the repo and the production branch. It creates a
+   Worker named `dendrite`.
+3. Leave the deploy command at its default (`npx wrangler deploy`) and
+   leave the build command empty — `wrangler.toml`'s `[build]` section
+   runs the adapter inside the deploy.
+4. **Save and Deploy.** First build takes a few minutes (a full
+   `next build` + the adapter + the bundle step).
+
+## Option B — Wrangler CLI
 
 ```bash
 bun install
-bun run build:pages                                  # next build + next-on-pages
-bunx wrangler pages deploy --project-name dendrite
+npx wrangler deploy          # build step + deploy in one command
 ```
-
-The first `pages deploy` creates the `dendrite` project in your account and
-prints the `*.pages.dev` URL. Subsequent deploys update it.
 
 ## Local preview (edge, before deploying)
 
 ```bash
-bun run build:pages
-bun run preview:pages        # → http://localhost:8788
+bun run build:worker   # next-on-pages + the single-file bundle step
+bun run preview:worker # wrangler dev → http://127.0.0.1:8787
 ```
 
-This serves the real worker bundle with `nodejs_compat`, so it's the
-closest thing to production outside Cloudflare's network.
+`wrangler dev` runs the real worker bundle on local workerd with
+`nodejs_compat` and the assets binding — the same code path production
+uses. (Note: `wrangler dev` also runs the `[build]` step on startup.)
 
-## Edge & in-memory state — read this before you demo
+## Serverless behavior — read this before you demo
 
-**All API state lives in memory, per isolate.** `src/lib/store.ts` keeps
-sessions in a module-level `Map` on `globalThis`. On Cloudflare Pages each
-edge isolate has its own copy of that Map, and Cloudflare shards requests
-across isolates freely. In practice:
+**All room state lives in memory, per isolate.** `src/lib/store.ts` keeps
+sessions in a `Map` on `globalThis`, shared across routes (the bundle step
+pins that sharing). Cloudflare still shards requests across isolates
+freely. In practice:
 
 - **The demo room (`DEN-4721`) keeps working sharded.** It re-seeds
-  deterministically on first access to any isolate (`getSession` creates it
-  on demand), and the seeded cohort replays with fixed timing, so every
-  dashboard visitor sees the same room come alive regardless of which
-  isolate serves them.
-- **Teacher-created rooms are single-instance.** A room created via
-  `POST /api/scan` exists only on the isolate that handled the create. If
-  the teacher's dashboard SSE connection or a student's join lands on a
-  different isolate, that room won't be found there. Occasional flakiness
-  (room "disappearing", joins 404ing) is expected under load — it's a
-  property of the in-memory store, not a bug in the routes.
-- **SSE subscribers** likewise only see events from the isolate the stream
-  is connected to.
-
-This is fine for the demo deployment. If you want teacher rooms to be
-reliable in production, the upgrade path is:
-
-1. **Durable Objects** (recommended) — one DO per room code owns the
-   session state and fan-out; the API routes become thin DO stubs. This
-   preserves the SSE event stream exactly.
-2. **Workers KV** — simpler but eventually consistent (~60s propagation);
-   good enough for room *metadata*, not for live event fan-out.
+  deterministically on first access to any isolate, and its replay runs on
+  a wall-clock timeline that any request can pump forward — see
+  `pumpReplay()` in `src/lib/store.ts` and the notes below.
+- **The timed replay is request-driven.** Serverless runtimes cancel
+  timers the moment the request that scheduled them completes, so the
+  seeded cohort streams in on a deterministic deadline ladder that every
+  API read (and the open SSE stream, once a second) advances — an open
+  console plays the replay live, exactly like a `setInterval` would on a
+  long-lived server.
+- **Teacher-created rooms are single-isolate.** A room created via
+  `POST /api/scan` exists on the isolate that handled the create. The
+  console and join paths **retry transient 404s** (isolate misses) a few
+  times before declaring a room gone, which papers over most sharding
+  flakes, but a guaranteed single-room view across isolates needs
+  Durable Objects — one DO per room code owning the session state and
+  fan-out is the upgrade path.
 
 ## Known caveats
 
 - `@cloudflare/next-on-pages@1.13.16` declares a peer range of
-  `next >=14.3.0`; this repo pins `14.2.25`. The Pages build was verified
-  green with 14.2.25 locally (`build:pages`, `tsc --noEmit`, 74/74 tests),
-  but bumping Next to ≥14.3 when convenient removes the warning.
-- The worker bundle (`_worker.js`) is ~2.2 MB — comfortably under the
-  Pages gzip limit.
+  `next >=14.3.0`; this repo pins `14.2.25`. The worker build was verified
+  green with 14.2.25 (`tsc --noEmit`, 136/136 tests, `wrangler dev` on
+  workerd, dry-run deploy), but bumping Next to ≥14.3 when convenient
+  removes the warning.
+- The bundled worker is ~3.0 MB (~740 KB gzipped) — comfortably inside the
+  workers free-tier script limit of 3 MB gzipped.
+- `next dev` (the plain Node dev server) still serves the same API code —
+  local development does not need workerd; `preview:worker` exists to
+  verify the deployable bundle.
+
+## The verification run
+
+Everything below was exercised against the actual bundle on local workerd
+(`bun run preview:worker`, same code path production uses):
+
+- landing, `/app`, `/join` render; static chunks serve off the assets binding
+- the demo room seeds and **streams the full 28-student cohort while the
+  console watches** (22 students in the first 20s of an open stream, ~165
+  pipeline events)
+- a teacher room created via `POST /api/scan` is **readable from every route**
+  (the isolation patch is load-bearing — without it the create and the
+  read paths each had their own store)
+- a live join runs the full eight-agent pipeline and lands on the console
+  (feed, map, metrics)
+- `wrangler deploy --dry-run`: 2,996 KiB upload, ~740 KiB gzipped — inside
+  the free-tier limit
 
 ## Preview rooms
 
 The seeded demo room (`DEN-4721`) replays the same 28-student cohort on
-every cold start, so a fresh preview URL always has a full scan to explore.
+every cold start, so a fresh deployment always has a full scan to explore.
 Rooms a teacher creates live in the worker isolate's memory — on the
 free tier an isolate can restart between requests, which is fine for the
-demo replay and for single-session classroom use (one isolate = one
-teacher's console), but long-lived multi-room hosting needs the Durable
-Objects route above.
+demo replay and for single-session classroom use, but long-lived
+multi-room hosting needs the Durable Objects route above.
