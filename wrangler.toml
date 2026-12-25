@@ -1,9 +1,13 @@
-# Cloudflare configuration.
+# Cloudflare Workers configuration.
 #
-# The build pipeline runs a bare `npx wrangler deploy` as its deploy command
-# (a workers deploy, not a pages deploy) — the pages key below made wrangler
-# warn and bail with "Missing entry-point", so this needs to be a workers
-# config.
+# The build pipeline runs a bare `npx wrangler deploy` — wrangler wants a
+# worker entrypoint, and this app also needs the static half of the adapter
+# output served off the edge.
 name = "dendrite"
+main = ".vercel/output/static/_worker.js"
 compatibility_date = "2024-12-01"
 compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = ".vercel/output/static"
+binding = "ASSETS"
