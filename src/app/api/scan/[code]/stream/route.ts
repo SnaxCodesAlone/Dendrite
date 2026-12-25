@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getSession, snapshot } from "@/lib/store";
+import { getSession, pumpReplay, snapshot } from "@/lib/store";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -29,6 +29,11 @@ export async function GET(
       session.subscribers.add(onEvent);
       unsub = () => session.subscribers.delete(onEvent);
 
+      // an open stream is a live viewer, so it carries the replay timeline:
+      // timers scheduled by other requests die with them on serverless
+      // runtimes, but this interval is scoped to this in-flight request
+      const replayPump = setInterval(() => pumpReplay(session), 1000);
+
       // periodic snapshot refresh (storms/plans evolve outside event stream)
       const timer = setInterval(() => {
         const snap = snapshot(params.code);
@@ -42,6 +47,7 @@ export async function GET(
         }
       }, 15000);
       const cleanup = () => {
+        clearInterval(replayPump);
         clearInterval(timer);
         clearInterval(heartbeat);
         unsub();
