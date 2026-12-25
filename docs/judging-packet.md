@@ -2,12 +2,12 @@
 
 **Event:** ForgeHacks, December 2026 · **Track:** AI + Education
 **Team:** CookieFilled × SnaxCodes
-**Demo:** https://dendrite.pages.dev
+**Demo:** https://dendrite-forgehacks-tcc8.zai-ai.site
 **Test suite:** `bun run test` — 121 tests.
 
 ## The 3-minute demo script
 
-**[0:00–0:20] Mission control.** Open `https://dendrite.pages.dev/app`. Build a room: "4th period", *Fractions — full diagnostic*, 30 seats. The room opens with a join code and QR.
+**[0:00–0:20] Mission control.** Open `https://dendrite-forgehacks-tcc8.zai-ai.site/app`. Build a room: "4th period", *Fractions — full diagnostic*, 30 seats. The room opens with a join code and QR.
 
 **[0:20–0:50] Join on a phone.** Scan the QR (or type the code) to open the join page. Answer item 1 like a 7th grader: "3/7 because you add the tops and the bottoms". Submit the scan. The console feed reacts before the phone goes back in the pocket.
 
@@ -51,4 +51,4 @@
 
 **Why does the map switch engines?** Every classroom has different hardware. A frame-time governor sheds decoration tiers on weak GPUs, and software-rasterized machines drop to the 2D engine automatically — the read never changes, only the cost.
 
-**What is the stack?** Next.js 14 (App Router, edge API routes), TypeScript, three.js, server-sent events, WebAudio, Bun, Vitest. Deploy target: Cloudflare Pages — no environment variables.
+**What is the stack?** Next.js 14 (App Router, edge API routes), TypeScript, three.js, server-sent events, WebAudio, Bun, Vitest. Deploy target: Cloudflare Workers — no environment variables..

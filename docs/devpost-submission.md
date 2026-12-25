@@ -3,7 +3,7 @@
 **Event:** ForgeHacks, December 2026
 **Track:** AI + Education
 **Team:** CookieFilled × SnaxCodes (Sanskar Kumar)
-**Demo:** https://dendrite.pages.dev
+**Demo:** https://dendrite-forgehacks-tcc8.zai-ai.site
 
 ## Short description
 
@@ -60,6 +60,6 @@ Next.js 14, TypeScript, three.js, jsPDF, Tailwind CSS, WebAudio, server-sent eve
 
 ## Links
 
-- Live demo: https://dendrite.pages.dev
+- Live demo: https://dendrite-forgehacks-tcc8.zai-ai.site
 - Repository: <add repo URL before submitting>
 - Video: <add the 3-minute demo URL before submitting>
