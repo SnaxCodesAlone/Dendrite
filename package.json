@@ -8,8 +8,9 @@
     "start": "next start -H 0.0.0.0",
     "lint": "next lint",
     "test": "vitest run",
-    "build:pages": "next build && next-on-pages",
-    "preview:pages": "wrangler pages dev .vercel/output/static --compatibility-flag=nodejs_compat"
+    "build:worker": "next-on-pages && node scripts/bundle-worker.mjs",
+    "preview:worker": "wrangler dev",
+    "deploy": "wrangler deploy"
   },
   "dependencies": {
     "@types/three": "^0.188.0",
