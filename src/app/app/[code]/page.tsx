@@ -174,20 +174,33 @@ export default function Console() {
   // snapshot fallback poll while the stream is down (stale-tab safe)
   useEffect(() => {
     if (!code) return;
-    const t = setInterval(async () => {
+    const poll = async () => {
       if (document.visibilityState !== "visible") return;
       if (esRef.current?.readyState === 1) return;
-      try {
-        const r = await fetch(`/api/scan/${code}`, { cache: "no-store" });
-        if (r.status === 404) {
-          setNotFound(true);
+      // serverless isolates shard requests — a room created a moment ago
+      // may not be visible on the isolate this read lands on. Retry a few
+      // times before declaring the room gone, then keep polling as before.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const r = await fetch(`/api/scan/${code}`, { cache: "no-store" });
+          if (r.ok) {
+            setSnap(await r.json());
+            return;
+          }
+          if (r.status === 404 && attempt < 2) {
+            await new Promise((res) => setTimeout(res, 350 * (attempt + 1)));
+            continue;
+          }
+          if (r.status === 404) setNotFound(true);
           return;
+        } catch {
+          return; // network — the interval will try again
         }
-        if (r.ok) setSnap(await r.json());
-      } catch {
-        /* ignore */
       }
-    }, 20000);
+    };
+    // immediate first poll: a dropped stream shouldn't mean a 20s blind boot
+    void poll();
+    const t = setInterval(poll, 20000);
     return () => clearInterval(t);
   }, [code]);
 
