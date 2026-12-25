@@ -1,7 +1,9 @@
-# Cloudflare Pages configuration (used by wrangler + `bun run preview:pages`).
-# The deployable bundle is produced by `bun run build:pages`
-# (next build && next-on-pages) into .vercel/output/static.
+# Cloudflare configuration.
+#
+# The build pipeline runs a bare `npx wrangler deploy` as its deploy command
+# (a workers deploy, not a pages deploy) — the pages key below made wrangler
+# warn and bail with "Missing entry-point", so this needs to be a workers
+# config.
 name = "dendrite"
 compatibility_date = "2024-12-01"
 compatibility_flags = ["nodejs_compat"]
-pages_build_output_dir = ".vercel/output/static"
