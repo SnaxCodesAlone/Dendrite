@@ -24,7 +24,7 @@ const geistMono = localFont({
 // (see <head> link + :root override); degrades gracefully to serif fallback.
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://dendrite.pages.dev"),
+  metadataBase: new URL("https://dendrite-forgehacks-tcc8.zai-ai.site"),
   title: "DENDRITE — live class diagnostics",
   description:
     "Quiz apps tell you a student is wrong. DENDRITE tells you why — then writes the cure. Eight coordinated diagnostic agents scan students' written fraction reasoning, diagnose each student's exact misconception, surface class-wide storms of shared misconception live, and write the reteach plan. Built at ForgeHacks December 2026.",

@@ -5,7 +5,7 @@ export const metadata: Metadata = {
   title: "Mission run · DENDRITE",
 };
 
-// Cloudflare Pages (@cloudflare/next-on-pages): the mission run renders on the edge
+// Cloudflare Workers (@cloudflare/next-on-pages): the mission run renders on the edge
 export const runtime = "edge";
 
 /**

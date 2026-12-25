@@ -842,7 +842,7 @@ function paintReport(d: ReportData): jsPDF {
       font("normal", 7, GRAY);
       const left = `DENDRITE · mission analysis — ${sanitize(d.code)}`;
       doc.text(left, MARGIN, 763);
-      const right = "generated locally in the browser · dendrite.pages.dev";
+      const right = "generated locally in the browser · dendrite-forgehacks-tcc8.zai-ai.site";
       const rightW = doc.getTextWidth(right);
       doc.text(right, PAGE_W - MARGIN - rightW, 763);
       // "page x of y" sits in the center-right gap between the two
