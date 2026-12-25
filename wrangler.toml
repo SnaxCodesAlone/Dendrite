@@ -1,12 +1,17 @@
 # Cloudflare Workers configuration.
 #
-# The build pipeline runs a bare `npx wrangler deploy` with no separate
-# build step, so the adapter has to run from wrangler itself via [build].
-# It emits `_worker.js` INSIDE the static directory; wrangler refuses to
-# upload that as a public asset, so the trailing step writes the
-# .assetsignore it asks for.
+# Workers Builds runs a bare `npx wrangler deploy` as the deploy command —
+# there is no separate build step in the pipeline — so this file has to
+# carry both sides of the deploy:
+#
+#   [build]   — wrangler itself runs the next-on-pages adapter, then
+#               scripts/bundle-worker.mjs turns its directory-of-modules
+#               output into the single ESM file wrangler can deploy (see
+#               that script's header for why the extra step exists)
+#   main      — the bundled worker
+#   [assets]  — the static half of the adapter output, served off the edge
 name = "dendrite"
-main = ".vercel/output/static/_worker.js"
+main = ".vercel/output/worker.js"
 compatibility_date = "2024-12-01"
 compatibility_flags = ["nodejs_compat"]
 
@@ -15,4 +20,4 @@ directory = ".vercel/output/static"
 binding = "ASSETS"
 
 [build]
-command = "npx @cloudflare/next-on-pages@1 && printf '_worker.js\\n' > .vercel/output/static/.assetsignore"
+command = "npx @cloudflare/next-on-pages@1 && node scripts/bundle-worker.mjs"
