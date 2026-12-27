@@ -10,7 +10,7 @@ When several students share the same wrong mental model, a storm forms — visib
 
 ## Live demo
 
-<https://dendrite-forgehacks-tcc8.zai-ai.site> — open the console at `/app`, build a room, join it from your phone. Self-hosting on Cloudflare Workers is one repo-connect away (below) — the deployed worker URL gets the same app.
+<dendrite.sanskarkumar707.workers.dev> — open the console at `/app`, build a room, join it from your phone. Self-hosting on Cloudflare Workers is one repo-connect away (below) — the deployed worker URL gets the same app.
 
 ## Quickstart
 
